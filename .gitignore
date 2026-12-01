@@ -1,0 +1,16 @@
+# kisisel yuz goruntuleri (gizlilik) - GitHub'a ATMA
+own_data/
+# buyuk dosyalar / indirilenler
+results/
+results_*/
+*.keras
+*.pt
+models/
+archive/
+*.zip
+*.csv
+*.png
+# python
+__pycache__/
+*.pyc
+.venv/
