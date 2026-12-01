@@ -1,92 +1,82 @@
-# CNN Tabanlı Uyku / Yorgunluk Tespiti
+# CNN Tabanlı Sürücü Uyku ve Telefon Tespiti
 
 Uygulamalı Yapay Sinir Ağları dersi projesi.
+
+Kameradan sürücüyü izler ve üç durumdan birini söyler:
+
+| Durum | Ne zaman | Alarm |
+|---|---|---|
+| UYANIK | Gözler açık, telefon yok | Yok |
+| UYKULU | Göz kapağı kapanınca (yaklaşık 0.25 sn) | Sesli alarm, göz açılınca hemen kesilir |
+| TELEFON | Telefon kadraja girince (göz açık ya da kapalı fark etmez) | Sesli alarm, telefon çekilince kesilir |
 
 ## Sistem
 
 ```
-Webcam -> yüz bul (Haar) -> göz bölgesi -> Göz CNN'i  (Open / Closed)
-                         -> ağız bölgesi -> Ağız CNN'i (no_yawn / yawn)
-       -> zaman penceresi (PERCLOS, ardışık kapalı göz süresi)
-       -> durum: UYANIK / ESNEME / UYKULU + sesli alarm
+Webcam -> MediaPipe Face Landmarker (yüzün 478 noktası) -> göz kapanma derecesi -> süre kuralı -> UYANIK / UYKULU
+       -> YOLO (önceden eğitilmiş CNN dedektörü, "cell phone")                  -> TELEFON
 ```
 
-Üç durum iki ayrı CNN'in çıktısı ve zaman kuralıyla üretilir. Veri setinde göz kırpıntıları
-ile yüz kırpıntıları ayrı olduğu için tek bir 3 sınıflı model yerine iki küçük model kullanıldı.
+- **Ana demo (`demo_arac.py`):** Arabalardaki sürücü takip sistemleri gibi yüz noktalarını izler,
+  göz kapağının kapanma derecesini her karede ölçer. Kişiye özel eğitim gerekmez; farklı yüzlerde çalışacak şekilde tasarlanmıştır, ancak sınırlı sayıda kişide denenmiştir.
+- **Telefon tespiti:** COCO üzerinde önceden eğitilmiş YOLO nano modeli (transfer öğrenme mantığı).
+- **Göz CNN'i (`train.py`, `demo.py`):** Kaggle ve kendi verimizle eğittiğimiz küçük CNN.
+  Ders kapsamındaki deneyler (optimizer, dropout, augmentation, L2, MobileNetV2) bu modelle yapılır.
 
 ## Kurulum (bir kez)
 
 ```
-py -m pip install keras torch numpy pillow scikit-learn matplotlib opencv-python
+py -m pip install keras torch numpy pillow scikit-learn matplotlib "opencv-python<5" ultralytics
+py -m pip install mediapipe --no-deps
+py -m pip install absl-py flatbuffers certifi
 ```
 
-## Veri seti
-
-Kaggle: https://www.kaggle.com/datasets/serenaraju/yawn-eye-dataset-new
-(Kaggle hesabı gerekir). İndirilen zip'i bu klasörde `data` içine açın.
-`data` altında `train` ve `test` klasörleri, onların içinde `Closed`, `Open`, `yawn`, `no_yawn`
-klasörleri bulunmalı (iç içe bir klasör daha olması sorun değil, script kendisi bulur).
-
-## Eğitim
-
-```
-py train.py --data data --quick          # tek deney (Adam), ~20 dk, her şey çalışıyor mu kontrol
-py train.py --data data                  # tam deney tablosu (CPU'da 30-60 dk)
-```
-
-Çıktılar `results/` klasörüne yazılır:
-- `sonuclar.csv`: tüm deneylerin tablosu (sunuma doğrudan konur)
-- `*_egitim.png`: loss/accuracy grafikleri (overfitting kanıtı)
-- `*_confusion_matrix.png`, `*_rapor.txt`: en iyi modelin test sonuçları
-- `eye_model.keras`, `mouth_model.keras`: demo için modeller
-
-En iyi model **doğrulama** setine göre seçilir, test setine bakılarak seçilmez.
-
-## Deney tablosu (derslerle eşleşme)
-
-| Deney | Ders konusu |
-|---|---|
-| Adam / SGD / RMSProp | Optimizasyon algoritmaları |
-| Dropout 0.5 / yok | Regularization 1: Dropout |
-| EarlyStopping (patience=5) | Regularization 2: Early Stopping |
-| Augmentation var / yok | Regularization 3: Data Augmentation |
-| L2 = 1e-4 | Regularization 4: L1/L2 |
-| Sıfırdan CNN / MobileNetV2 | Transfer learning karşılaştırması |
-| batch=32, epoch=25, lr | Hiper-parametreler |
-| Softmax çıkış, ReLU gizli | Aktivasyon fonksiyonu seçimi |
+`--no-deps` önemlidir: mediapipe'ın OpenCV'yi yeniden kurup mevcut OpenCV 4'ü bozmasını engeller.
 
 ## Canlı demo
 
 ```
-py demo.py
+py demo_arac.py
 ```
-`q` ile çıkılır. Kamera aydınlık ve yüz karşıdan görünür olmalı.
-Gözler 1.5 sn kapalı kalırsa ya da son 5 sn'nin yarısından fazlası kapalıysa UYKULU + alarm.
 
-## Kendi testiniz (önemli)
+İlk çalıştırmada yüz modeli (`face_landmarker.task`) ve YOLO ağırlığı (~5 MB) otomatik indirilir.
 
-Kaggle test seti, eğitimle aynı kişilerin kareleri içerebilir (veri sızıntısı), bu yüzden
-doğruluk olduğundan yüksek çıkabilir. Dürüst ölçüm için ekip arkadaşlarınızla kayıt alın:
+Tuşlar: `q` çıkış, `a/z` göz eşiği, `s/x` telefon eşiği.
+Ekranda yüzün etrafında köşeli çerçeve, gözlerin etrafında yeşil kareler görünür.
+Alt satır `kapanma`, `EAR` ve `telefon` değerlerini gösterir.
+
+Seçenekler: `--closed-secs 0.15` (daha hızlı tepki), `--eye-thr 0.5`, `--phone-conf 0.20`, `--no-phone`.
+
+CNN tabanlı eski demo: `py demo.py`
+
+## Veri seti
+
+Kaggle: https://www.kaggle.com/datasets/serenaraju/yawn-eye-dataset-new
+`train` ve `test` klasörlerinde `Closed`, `Open` klasörleri olmalı (iç içe klasör sorun değil).
+Veri seti repoya eklenmemiştir.
+
+## Eğitim (göz CNN'i)
 
 ```
-py demo.py --label uyanik --log kendi_test.csv     # 30 sn normal bak, q
-py demo.py --label uykulu --log kendi_test.csv     # 30 sn gözleri kapalı tut, q
-py demo.py --label esneme --log kendi_test.csv     # esneyin, q
-py own_report.py kendi_test.csv
+py train.py --data "$HOME\Downloads\archive" --quick                          # tek deney (Adam)
+py train.py --data "$HOME\Downloads\archive" --epochs 15 --out results_deney  # tam deney tablosu
 ```
-Farklı kişilerle ve farklı ışıkta tekrarlayın.
 
-## Bilinen sınırlar (sunumda söyleyin)
-- Yüz bulma Haar cascade ile yapılıyor, yandan bakışta ve gözlükte zayıf.
-- Göz kırpıntıları dar kesim olduğu için canlı demoda göz bölgesi kutusu veri setinden biraz farklıdır;
-  gerekirse `--eye-thr` ile eşik ayarlanır.
-- Gece/kızılötesi kamera için ayrıca veri gerekir.
+Çıktılar `results/`: `sonuclar.csv`, `*_egitim.png`, `*_confusion_matrix.png`, `eye_model.keras`.
 
-## Birden fazla kisiyle veri toplama (genelleme icin)
+## Kendi kameranızdan göz verisi
+
 ```
-py collect.py --person taha       # once 1 (gozler acik) ile baslayin, sonra 2, 3, 4
-py collect.py --person ayse       # her arkadas kendi adiyla kayit yapar
-py train.py --data "<kaggle klasoru>" --extra own_data --quick
-py train.py --data "<kaggle klasoru>" --extra own_data --holdout ayse --quick   # ayse'yi HIC gormeden test
+py collect.py --person kisi1     # önce 1 (gözler açık), sonra 2 (gözler kapalı)
 ```
-`--holdout` modelin hic gormedigi kisi uzerindeki durust sonucunu verir (sunumda kullanin).
+
+Her kişi kendi adıyla kayıt yapar. Yüz görüntüleri kişiseldir, repoya eklenmez (`.gitignore`).
+`--holdout kisi2` ile o kişi eğitime katılmadan test edilir (en dürüst ölçüm).
+
+## Bilinen sınırlar
+
+- Öğrenci prototipidir, güvenlik amaçlı kullanıma uygun değildir.
+- Telefon kameranın görüş alanının dışındaysa, çok küçükse ya da elle kapanmışsa tespit edilemez.
+- Gözlük, güçlü yansıma, yandan bakış ve çok düşük ışıkta göz kapanma ölçümü zayıflar.
+- Doğal olarak kısık gözlü kişilerde `a/z` ile göz eşiği ayarlanması gerekebilir.
+- Gece / kızılötesi kamera için ayrıca test gerekir.

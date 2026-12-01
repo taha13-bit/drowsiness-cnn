@@ -4,4 +4,9 @@ numpy
 pillow
 scikit-learn
 matplotlib
-opencv-python
+opencv-python<5
+ultralytics
+# mediapipe ayri kurulur (README): py -m pip install mediapipe --no-deps
+absl-py
+flatbuffers
+certifi
